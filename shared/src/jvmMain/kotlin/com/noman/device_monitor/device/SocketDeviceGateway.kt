@@ -186,25 +186,6 @@ class SocketDeviceGateway(
                     }
 
                     emitOutput(device.id, writer, output)
-
-                    // Auto-commit (Phase 3: no store yet)
-                    val highSeq = output.records.maxOfOrNull { rec ->
-                        when (rec) {
-                            is EventRecord.Data -> rec.seq
-                            is EventRecord.Status -> rec.seq
-                            else -> 0L
-                        }
-                    }
-                    if (highSeq != null && highSeq > 0) {
-                        val bootId = synchronized(monitor) {
-                            monitor.snapshot(now).let {
-                                // Use the hello boot since we don't expose bootId directly
-                                hello.boot
-                            }
-                        }
-                        val commitOutput = synchronized(monitor) { monitor.committed(bootId, highSeq, now) }
-                        emitOutput(device.id, writer, commitOutput)
-                    }
                 }
 
                 if (clock() - liveStartTime >= BACKOFF_RESET_THRESHOLD) {

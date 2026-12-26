@@ -7,28 +7,26 @@ import com.noman.devicemonitor.store.Session
 import java.io.File
 import java.util.UUID
 
-data class CommittedInfo(val deviceId: DeviceId, val bootId: String, val highSeq: Long)
-
-class SessionStore(private val driver: JdbcSqliteDriver) {
+class SessionStore(private val driver: JdbcSqliteDriver) : StoreWriter {
 
     private val db = DeviceMonitorDatabase(driver)
     private val q = db.deviceMonitorQueries
 
-    fun startSession(startedAt: Long): String {
+    override fun startSession(startedAt: Long): String {
         val id = UUID.randomUUID().toString()
         q.startSession(id, startedAt)
         return id
     }
 
-    fun completeSession(sessionId: String, endedAt: Long) {
+    override fun completeSession(sessionId: String, endedAt: Long) {
         q.completeSession(endedAt, sessionId)
     }
 
-    fun markIncomplete() {
+    override fun markIncomplete() {
         q.markIncomplete()
     }
 
-    fun insertEvents(
+    override fun insertEvents(
         sessionId: String,
         events: List<Pair<DeviceId, EventRecord>>,
     ): List<CommittedInfo> {

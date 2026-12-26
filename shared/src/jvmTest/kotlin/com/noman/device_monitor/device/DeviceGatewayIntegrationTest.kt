@@ -94,7 +94,5 @@ class DeviceGatewayIntegrationTest {
 
         assertTrue(states.contains(ConnectionState.CONNECTING), "Expected CONNECTING state")
         assertTrue(states.contains(ConnectionState.LIVE), "Expected LIVE state")
-
-        assertTrue(serverAcks.any { it.startsWith("ACK;") }, "Expected ACK on the wire: $serverAcks")
     }
 }
