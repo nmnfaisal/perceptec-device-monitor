@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.sqldelight)
 }
 
 kotlin {
@@ -21,6 +22,18 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutinesTest)
+        }
+        jvmMain.dependencies {
+            implementation(libs.sqldelight.driver.sqlite)
+            implementation(libs.sqlite.jdbc)
+        }
+    }
+}
+
+sqldelight {
+    databases {
+        create("DeviceMonitorDatabase") {
+            packageName.set("com.noman.device_monitor.store")
         }
     }
 }

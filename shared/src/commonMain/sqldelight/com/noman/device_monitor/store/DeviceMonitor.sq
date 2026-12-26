@@ -1,0 +1,45 @@
+CREATE TABLE session (
+    id TEXT NOT NULL PRIMARY KEY,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    status TEXT NOT NULL DEFAULT 'running'
+);
+
+CREATE TABLE event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES session(id),
+    device_id TEXT NOT NULL,
+    boot_id TEXT,
+    seq INTEGER,
+    kind TEXT NOT NULL,
+    device_timestamp INTEGER,
+    arrival_time INTEGER NOT NULL,
+    data_value REAL,
+    out_of_range INTEGER,
+    level TEXT,
+    code TEXT,
+    message TEXT,
+    detail TEXT,
+    missing_reason TEXT
+);
+
+CREATE INDEX idx_event_session_device_seq ON event(session_id, device_id, seq);
+
+startSession:
+INSERT INTO session(id, started_at, status) VALUES (?, ?, 'running');
+
+completeSession:
+UPDATE session SET ended_at = ?, status = 'complete' WHERE id = ?;
+
+markIncomplete:
+UPDATE session SET status = 'incomplete' WHERE status = 'running';
+
+loadSession:
+SELECT * FROM session WHERE id = ?;
+
+insertEvent:
+INSERT INTO event(session_id, device_id, boot_id, seq, kind, device_timestamp, arrival_time, data_value, out_of_range, level, code, message, detail, missing_reason)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+loadEvents:
+SELECT * FROM event WHERE session_id = ? ORDER BY id;
