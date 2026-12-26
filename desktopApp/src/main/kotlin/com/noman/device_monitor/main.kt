@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.noman.device_monitor.device.SocketDeviceGateway
+import com.noman.device_monitor.diagnostics.ConsoleEventLog
 import com.noman.device_monitor.domain.*
 import com.noman.device_monitor.store.SessionStore
 import com.noman.device_monitor.ui.App
@@ -13,14 +14,17 @@ private const val DISCOVERY_HOST = "127.0.0.1"
 private const val DISCOVERY_PORT = 7000
 private val DB_PATH = "${System.getProperty("user.home")}/.device-monitor/device-monitor.db"
 
-fun main() {
+fun main(args: Array<String> = emptyArray()) {
+    val logEvents = "--log-events" in args || System.getenv("LOG_EVENTS") == "1"
+    val log: EventLog = if (logEvents) ConsoleEventLog() else EventLog.NOOP
+    if (logEvents) println("Event logging: ON")
     println("Database: $DB_PATH")
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val store = SessionStore.create(DB_PATH)
     store.markIncomplete()
-    val gateway = SocketDeviceGateway(scope = appScope)
-    val controller = SessionController(gateway, store, appScope, clock = System::currentTimeMillis)
+    val gateway = SocketDeviceGateway(scope = appScope, log = log)
+    val controller = SessionController(gateway, store, appScope, clock = System::currentTimeMillis, log = log)
 
     application {
         var discoveredDevices by remember { mutableStateOf(emptyList<DeviceGateway.DeviceInfo>()) }

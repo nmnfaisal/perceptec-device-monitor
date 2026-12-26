@@ -16,6 +16,7 @@ class SessionController(
     private val storeWriter: StoreWriter,
     private val scope: CoroutineScope,
     private val clock: () -> Long,
+    private val log: EventLog = EventLog.NOOP,
 ) {
 
     private val _state = MutableStateFlow(MonitorState())
@@ -107,10 +108,12 @@ class SessionController(
             val committed = storeWriter.insertEvents(sid, batch)
             val now = clock()
             for (info in committed) {
+                log.log(info.deviceId, "COMMITTED", "boot" to info.bootId, "seq" to info.highSeq)
                 gateway.committed(info.deviceId, info.bootId, info.highSeq, now)
             }
         } catch (e: Exception) {
             dbFailed = true
+            log.log("WRITE_FAILED", "error" to e.message)
             _state.update { it.copy(criticalError = "Database write failed: ${e.message}") }
         }
     }

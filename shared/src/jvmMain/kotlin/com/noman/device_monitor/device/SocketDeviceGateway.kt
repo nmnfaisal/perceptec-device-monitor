@@ -16,6 +16,7 @@ class SocketDeviceGateway(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val delayFn: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    private val log: EventLog = EventLog.NOOP,
 ) : DeviceGateway {
 
     private val monitors = mutableMapOf<DeviceId, DeviceMonitor>()
@@ -95,14 +96,18 @@ class SocketDeviceGateway(
         var backoff = INITIAL_BACKOFF
         val splitter = FrameSplitter()
 
+        var attempt = 0
         while (coroutineContext.isActive) {
             stateCallback?.invoke(device.id, ConnectionState.CONNECTING)
+            log.log(device.id, "CONN", "state" to "CONNECTING")
             val socket: Socket
             try {
                 socket = Socket(device.host, device.port)
             } catch (_: Exception) {
                 if (!coroutineContext.isActive) break
+                attempt++
                 stateCallback?.invoke(device.id, ConnectionState.RECONNECTING)
+                log.log(device.id, "CONN", "state" to "RECONNECTING", "attempt" to attempt, "backoffMs" to backoff)
                 delayFn(backoff)
                 backoff = min(backoff * 2, MAX_BACKOFF)
                 continue
@@ -127,6 +132,7 @@ class SocketDeviceGateway(
                 val hello = LineParser.parse(firstLine)
                 if (hello !is ParsedLine.Hello) {
                     stateCallback?.invoke(device.id, ConnectionState.ERROR)
+                    log.log(device.id, "CONN", "state" to "ERROR", "reason" to "bad HELLO")
                     socket.close()
                     if (!coroutineContext.isActive) break
                     delayFn(backoff)
@@ -148,6 +154,8 @@ class SocketDeviceGateway(
                 }
 
                 stateCallback?.invoke(device.id, ConnectionState.LIVE)
+                log.log(device.id, "CONN", "state" to "CONNECTED")
+                attempt = 0
                 val liveStartTime = clock()
                 var lastNewSeqTime = clock()
                 val silenceTimeout = max(1000L, 2000L / hello.rate)
@@ -161,15 +169,26 @@ class SocketDeviceGateway(
                     } catch (_: SocketTimeoutException) {
                         if (clock() - lastNewSeqTime >= silenceTimeout) {
                             stateCallback?.invoke(device.id, ConnectionState.SILENT)
+                            log.log(device.id, "CONN", "state" to "SILENT")
                         }
                         val tickOutput = synchronized(monitor) { monitor.tick(clock()) }
                         emitOutput(device.id, writer, tickOutput)
                         continue
                     }
 
-                    if (line == null) break
+                    if (line == null) {
+                        log.log(device.id, "CONN", "state" to "DISCONNECTED")
+                        break
+                    }
 
+                    log.log(device.id, "RX_RAW", "raw" to line)
                     val parsed = LineParser.parse(line)
+                    log.log(device.id, "PARSED", "type" to when (parsed) {
+                        is ParsedLine.Hello -> "HELLO"
+                        is ParsedLine.Data -> "DATA"
+                        is ParsedLine.Status -> "STATUS"
+                        is ParsedLine.Broken -> "BROKEN(${parsed.raw})"
+                    })
                     val now = clock()
                     val output = synchronized(monitor) {
                         if (parsed is ParsedLine.Hello) {
@@ -199,7 +218,9 @@ class SocketDeviceGateway(
             }
 
             if (!coroutineContext.isActive) break
+            attempt++
             stateCallback?.invoke(device.id, ConnectionState.RECONNECTING)
+            log.log(device.id, "CONN", "state" to "RECONNECTING", "attempt" to attempt, "backoffMs" to backoff)
             delayFn(backoff)
             backoff = min(backoff * 2, MAX_BACKOFF)
         }
@@ -210,8 +231,14 @@ class SocketDeviceGateway(
             try {
                 for (cmd in output.commands) {
                     val line = when (cmd) {
-                        is DeviceCommand.Ack -> "ACK;${cmd.seq}"
-                        is DeviceCommand.Resend -> "RESEND;${cmd.from};${cmd.to}"
+                        is DeviceCommand.Ack -> {
+                            log.log(deviceId, "ACK_SENT", "seq" to cmd.seq)
+                            "ACK;${cmd.seq}"
+                        }
+                        is DeviceCommand.Resend -> {
+                            log.log(deviceId, "RESEND_SENT", "from" to cmd.from, "to" to cmd.to)
+                            "RESEND;${cmd.from};${cmd.to}"
+                        }
                     }
                     writer.write(line)
                     writer.write("\n")
@@ -219,8 +246,30 @@ class SocketDeviceGateway(
                 writer.flush()
             } catch (_: Exception) {}
         }
+        for (rec in output.records) {
+            logRecord(deviceId, rec)
+        }
         if (output.records.isNotEmpty()) {
             recordsCallback?.invoke(deviceId, output.records)
+        }
+    }
+
+    private fun logRecord(deviceId: DeviceId, rec: EventRecord) {
+        when (rec) {
+            is EventRecord.Data -> {
+                log.log(deviceId, "ACCEPTED", "boot" to rec.bootId, "seq" to rec.seq, "value" to rec.value)
+                if (rec.outOfRange) {
+                    log.log(deviceId, "OUT_OF_RANGE", "boot" to rec.bootId, "seq" to rec.seq, "value" to rec.value)
+                }
+            }
+            is EventRecord.Status -> log.log(deviceId, "STATUS", "boot" to rec.bootId, "seq" to rec.seq,
+                "level" to rec.level, "code" to rec.code, "message" to rec.message)
+            is EventRecord.Broken -> log.log(deviceId, "BROKEN", "raw" to rec.raw)
+            is EventRecord.Missing -> log.log(deviceId, "MISSING", "boot" to rec.bootId, "seq" to rec.seq, "reason" to rec.reason)
+            is EventRecord.Overflow -> log.log(deviceId, "OVERFLOW", "boot" to rec.bootId, "seq" to rec.seq,
+                "discardedRange" to rec.discardedRange)
+            is EventRecord.Restart -> log.log(deviceId, "RESTART", "oldBoot" to rec.oldBootId, "newBoot" to rec.newBootId,
+                "newNext" to rec.newNext)
         }
     }
 
