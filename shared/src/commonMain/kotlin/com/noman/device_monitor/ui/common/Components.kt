@@ -1,5 +1,6 @@
-package com.noman.device_monitor.ui
+package com.noman.device_monitor.ui.common
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,7 +17,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.noman.device_monitor.domain.ConnectionState
+import com.noman.device_monitor.AppColors
+import com.noman.device_monitor.Radii
+import com.noman.device_monitor.domain.model.ConnectionState
+import com.noman.device_monitor.numericStyle
+import com.noman.device_monitor.sectionLabelStyle
 
 @Composable
 fun StatusChip(connectionState: ConnectionState) {
@@ -251,7 +256,7 @@ fun StopButton(onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.crit),
-        border = androidx.compose.foundation.BorderStroke(1.dp, AppColors.critLine),
+        border = BorderStroke(1.dp, AppColors.critLine),
         shape = RoundedCornerShape(Radii.small),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
     ) {

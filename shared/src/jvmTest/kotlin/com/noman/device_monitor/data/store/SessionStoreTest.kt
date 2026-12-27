@@ -1,8 +1,8 @@
-package com.noman.device_monitor.store
+package com.noman.device_monitor.data.store
 
-import com.noman.device_monitor.domain.*
-import com.noman.devicemonitor.store.Event
-import com.noman.devicemonitor.store.Session
+import com.noman.device_monitor.domain.model.DeviceId
+import com.noman.device_monitor.domain.model.EventRecord
+import com.noman.device_monitor.domain.model.StatusLevel
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +20,7 @@ class SessionStoreTest {
             DeviceId("DEV-01") to EventRecord.Data("AAAA", 2, 1020, 2020, 999.0, true),
             DeviceId("DEV-01") to EventRecord.Status("AAAA", 3, 1040, 2040, StatusLevel.INFO, "CALIBRATION_OK", "passed"),
             DeviceId("DEV-01") to EventRecord.Broken(2060, "garbage line"),
-            DeviceId("DEV-01") to EventRecord.Missing("AAAA", 4, "retries exhausted"),
+            DeviceId("DEV-01") to EventRecord.Missing("AAAA", 4, 2080, "retries exhausted"),
             DeviceId("DEV-01") to EventRecord.Overflow("AAAA", 10, 1100, 2100, "Events 5-8 discarded"),
             DeviceId("DEV-01") to EventRecord.Restart(2200, "AAAA", "BBBB", 1),
         )
@@ -51,6 +51,7 @@ class SessionStoreTest {
 
         val missingRow = loaded.first { it.kind == "missing" }
         assertEquals(4, missingRow.seq)
+        assertEquals(2080, missingRow.arrival_time)
         assertEquals("retries exhausted", missingRow.missing_reason)
 
         val overflowRow = loaded.first { it.kind == "overflow" }
@@ -88,6 +89,31 @@ class SessionStoreTest {
         assertEquals(25.0, events[0].data_value)
         assertEquals(26.0, events[1].data_value)
         store2.close()
+    }
+
+    @Test
+    fun `disconnect and reconnect records are stored and read back`() {
+        val store = SessionStore.createInMemory()
+        val sessionId = store.startSession(1000L)
+
+        store.insertEvents(sessionId, listOf(
+            DeviceId("DEV-01") to EventRecord.Disconnect(5000) as EventRecord,
+            DeviceId("DEV-01") to EventRecord.Reconnect(5500, "AAAA"),
+        ))
+
+        val loaded = store.loadEvents(sessionId)
+        assertEquals(2, loaded.size)
+
+        val disconnectRow = loaded.first { it.kind == "disconnect" }
+        assertEquals("DEV-01", disconnectRow.device_id)
+        assertEquals(5000, disconnectRow.arrival_time)
+
+        val reconnectRow = loaded.first { it.kind == "reconnect" }
+        assertEquals("DEV-01", reconnectRow.device_id)
+        assertEquals(5500, reconnectRow.arrival_time)
+        assertEquals("AAAA", reconnectRow.boot_id)
+
+        store.close()
     }
 
     @Test

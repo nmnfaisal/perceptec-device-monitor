@@ -1,6 +1,10 @@
-package com.noman.device_monitor.ui
+package com.noman.device_monitor.ui.common
 
-import com.noman.device_monitor.domain.*
+import com.noman.device_monitor.domain.model.ConnectionState
+import com.noman.device_monitor.domain.model.DeviceId
+import com.noman.device_monitor.domain.model.DeviceState
+import com.noman.device_monitor.domain.model.MonitorState
+import kotlin.collections.iterator
 
 object DisplayMapper {
 

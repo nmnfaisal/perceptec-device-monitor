@@ -16,87 +16,96 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.noman.device_monitor.domain.*
+import com.noman.device_monitor.AppColors
+import com.noman.device_monitor.Radii
+import com.noman.device_monitor.domain.model.ConnectionState
+import com.noman.device_monitor.domain.model.DeviceInfo
+import com.noman.device_monitor.domain.model.SessionSummary
+import com.noman.device_monitor.numericStyle
+import com.noman.device_monitor.ui.common.Badge
+import com.noman.device_monitor.ui.common.CountPill
+import com.noman.device_monitor.ui.common.CriticalBanner
+import com.noman.device_monitor.ui.common.DisplayMapper
+import com.noman.device_monitor.ui.common.PrimaryButton
+import com.noman.device_monitor.ui.common.RecordingPill
+import com.noman.device_monitor.ui.common.SectionLabel
+import com.noman.device_monitor.ui.common.StatCard
+import com.noman.device_monitor.ui.common.StatusChip
+import com.noman.device_monitor.ui.common.StopButton
+import com.noman.device_monitor.ui.common.TopBar
 import java.text.SimpleDateFormat
 import java.util.*
 
 @Composable
 fun OverviewScreen(
-    state: MonitorState,
-    discoveredDevices: List<DeviceGateway.DeviceInfo>,
-    summary: SessionSummary?,
-    recordingStartedAt: Long?,
-    recordingEndedAt: Long?,
-    now: Long,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-    onDeviceClick: (DeviceId) -> Unit,
-    onViewDevices: () -> Unit,
+    uiState: AppUiState,
+    onAction: (AppAction) -> Unit,
 ) {
-    val isRecording = state.isRunning && recordingStartedAt != null
-    val deviceCount = discoveredDevices.size
-
-    val subtitle = when {
-        isRecording -> "Perceptec \u00B7 $deviceCount devices connected"
-        summary != null && !state.isRunning -> "Perceptec \u00B7 session ended"
-        else -> "Perceptec \u00B7 not recording"
+    val subtitle = when (uiState) {
+        is AppUiState.Recording -> uiState.subtitle
+        is AppUiState.SessionComplete -> "Perceptec \u00B7 session ended"
+        is AppUiState.Discovering -> "Perceptec \u00B7 not recording"
     }
 
     Column(modifier = Modifier.fillMaxSize().background(AppColors.bg)) {
         TopBar(subtitle = subtitle) {
-            val startedAt = recordingStartedAt
-            if (isRecording && startedAt != null) {
-                val header = DisplayMapper.mapHeader(state, startedAt, now)
-                for ((connState, count) in header.statusCounts) {
-                    val dotColor = when (connState) {
-                        ConnectionState.LIVE -> AppColors.live
-                        ConnectionState.SILENT, ConnectionState.RECONNECTING -> AppColors.warn
-                        ConnectionState.ERROR -> AppColors.crit
-                        ConnectionState.CONNECTING -> AppColors.idle
+            when (uiState) {
+                is AppUiState.Recording -> {
+                    for ((connState, count) in uiState.header.statusCounts) {
+                        val dotColor = when (connState) {
+                            ConnectionState.LIVE -> AppColors.live
+                            ConnectionState.SILENT, ConnectionState.RECONNECTING -> AppColors.warn
+                            ConnectionState.ERROR -> AppColors.crit
+                            ConnectionState.CONNECTING -> AppColors.idle
+                        }
+                        CountPill(
+                            label = connState.name.lowercase().replaceFirstChar { it.uppercase() },
+                            count = count,
+                            dotColor = dotColor,
+                        )
                     }
-                    CountPill(
-                        label = connState.name.lowercase().replaceFirstChar { it.uppercase() },
-                        count = count,
-                        dotColor = dotColor,
-                    )
+                    RecordingPill(timeText = uiState.header.recordingTime)
+                    StopButton(onClick = { onAction(AppAction.Stop) })
                 }
-                RecordingPill(timeText = header.recordingTime)
-                StopButton(onClick = onStop)
-            } else if (summary != null && !state.isRunning) {
-                PrimaryButton("View devices", onClick = onViewDevices)
-                PrimaryButton("New session", onClick = onStart)
-            } else if (discoveredDevices.isNotEmpty()) {
-                StatusChip(ConnectionState.CONNECTING)
-                PrimaryButton("Start recording", onClick = onStart)
+
+                is AppUiState.SessionComplete -> {
+                    PrimaryButton("View devices", onClick = { onAction(AppAction.ViewDevices) })
+                    PrimaryButton("New session", onClick = { onAction(AppAction.Start) })
+                }
+
+                is AppUiState.Discovering -> {
+                    if (uiState.devices.isNotEmpty()) {
+                        StatusChip(ConnectionState.CONNECTING)
+                        PrimaryButton("Start recording", onClick = { onAction(AppAction.Start) })
+                    }
+                }
             }
         }
 
-        if (state.criticalError != null) {
-            CriticalBanner(state.criticalError.orEmpty())
+        if (uiState is AppUiState.Recording && uiState.criticalError != null) {
+            CriticalBanner(uiState.criticalError)
         }
 
-        when {
-            summary != null && !state.isRunning -> {
-                SummaryView(summary, deviceCount, recordingStartedAt, recordingEndedAt)
+        when (uiState) {
+            is AppUiState.SessionComplete -> {
+                SummaryView(uiState.summary, uiState.deviceCount, uiState.startedAt, uiState.endedAt)
             }
-            !state.isRunning && summary == null -> {
-                DiscoveryView(discoveredDevices)
+            is AppUiState.Discovering -> {
+                DiscoveryView(uiState.devices)
             }
-            else -> {
-                TileGrid(state, onDeviceClick)
+            is AppUiState.Recording -> {
+                TileGrid(uiState.tiles, onAction)
             }
         }
     }
 }
 
 @Composable
-private fun TileGrid(state: MonitorState, onDeviceClick: (DeviceId) -> Unit) {
+private fun TileGrid(tiles: List<TileEntry>, onAction: (AppAction) -> Unit) {
     Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
         SectionLabel("DEVICES")
         LazyVerticalGrid(
@@ -104,10 +113,10 @@ private fun TileGrid(state: MonitorState, onDeviceClick: (DeviceId) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            val tileList = state.devices.entries.toList()
-            items(tileList, key = { it.key.value }) { (deviceId, deviceState) ->
-                val tile = DisplayMapper.mapTile(deviceId, deviceState)
-                DeviceTile(tile, deviceState.connectionState) { onDeviceClick(deviceId) }
+            items(tiles, key = { it.deviceId.value }) { entry ->
+                DeviceTile(entry.display, entry.connectionState) {
+                    onAction(AppAction.SelectDevice(entry.deviceId))
+                }
             }
         }
     }
@@ -135,7 +144,6 @@ private fun DeviceTile(
             .border(1.dp, AppColors.border, RoundedCornerShape(Radii.tile))
             .clickable(onClick = onClick),
     ) {
-        // 4dp left accent strip
         Box(
             modifier = Modifier
                 .width(4.dp)
@@ -149,7 +157,6 @@ private fun DeviceTile(
                 .fillMaxSize()
                 .padding(start = 15.dp, top = 14.dp, end = 16.dp, bottom = 12.dp),
         ) {
-            // Header: id, type, chip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -179,7 +186,6 @@ private fun DeviceTile(
                 StatusChip(connectionState)
             }
 
-            // Value: centered in remaining space
             Box(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.Center,
@@ -215,7 +221,6 @@ private fun DeviceTile(
                 }
             }
 
-            // Foot row: always 24dp, holds badge or footnote or nothing
             Box(
                 modifier = Modifier.height(24.dp).fillMaxWidth(),
                 contentAlignment = Alignment.CenterStart,
@@ -236,7 +241,7 @@ private fun DeviceTile(
 }
 
 @Composable
-private fun DiscoveryView(devices: List<DeviceGateway.DeviceInfo>) {
+private fun DiscoveryView(devices: List<DeviceInfo>) {
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -334,7 +339,6 @@ private fun SummaryView(
     ) {
         Spacer(Modifier.height(48.dp))
 
-        // Summary card
         Column(
             modifier = Modifier
                 .widthIn(max = 580.dp)
@@ -354,7 +358,7 @@ private fun SummaryView(
                     fontWeight = FontWeight.Bold,
                     color = AppColors.text,
                 )
-                StatusChip(ConnectionState.LIVE) // "Complete" shows as a green chip
+                StatusChip(ConnectionState.LIVE)
             }
             Spacer(Modifier.height(4.dp))
             Text(
@@ -364,7 +368,6 @@ private fun SummaryView(
             )
             Spacer(Modifier.height(24.dp))
 
-            // 3-column stat grid
             val stats = listOf(
                 Triple("Received", "%,d".format(summary.received), AppColors.text),
                 Triple("Out of Range", "%,d".format(summary.outOfRange), AppColors.oor),

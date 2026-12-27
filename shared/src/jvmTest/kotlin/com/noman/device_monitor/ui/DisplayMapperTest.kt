@@ -1,6 +1,13 @@
 package com.noman.device_monitor.ui
 
-import com.noman.device_monitor.domain.*
+import com.noman.device_monitor.domain.model.ConnectionState
+import com.noman.device_monitor.domain.model.Counters
+import com.noman.device_monitor.domain.model.DeviceId
+import com.noman.device_monitor.domain.model.DeviceSnapshot
+import com.noman.device_monitor.domain.model.DeviceState
+import com.noman.device_monitor.domain.model.MonitorState
+import com.noman.device_monitor.domain.model.WindowStats
+import com.noman.device_monitor.ui.common.DisplayMapper
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -13,8 +20,10 @@ class DisplayMapperTest {
         deviceId = dev1, type = "TEMP", unit = "C",
         rangeMin = 0.0, rangeMax = 100.0,
         currentValue = 25.3,
-        counters = Counters(received = 10, outOfRange = 1, info = 3, warn = 2, error = 1,
-            broken = 0, lost = 2, reconnects = 1, restarts = 0, missing = 1),
+        counters = Counters(
+            received = 10, outOfRange = 1, info = 3, warn = 2, error = 1,
+            broken = 0, lost = 2, reconnects = 1, restarts = 0, missing = 1
+        ),
         stats30s = WindowStats(min = 20.0, max = 30.0, avg = 25.0, sampleCount = 50),
     )
 

@@ -13,36 +13,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.noman.device_monitor.domain.ConnectionState
-import com.noman.device_monitor.domain.DeviceId
-import com.noman.device_monitor.domain.DeviceState
+import com.noman.device_monitor.AppColors
+import com.noman.device_monitor.Radii
+import com.noman.device_monitor.numericStyle
+import com.noman.device_monitor.ui.common.BackLink
+import com.noman.device_monitor.ui.common.Badge
+import com.noman.device_monitor.ui.common.CriticalBanner
+import com.noman.device_monitor.ui.common.RecordingPill
+import com.noman.device_monitor.ui.common.SectionLabel
+import com.noman.device_monitor.ui.common.StatCard
+import com.noman.device_monitor.ui.common.StatusChip
+import com.noman.device_monitor.ui.common.StopButton
+import com.noman.device_monitor.ui.common.TopBar
 
 @Composable
 fun DetailScreen(
-    deviceId: DeviceId,
-    state: DeviceState,
-    isRecording: Boolean,
-    recordingStartedAt: Long?,
-    now: Long,
-    deviceCount: Int,
-    onBack: () -> Unit,
-    onStop: () -> Unit,
+    selection: SelectedDetail,
+    onAction: (AppAction) -> Unit,
 ) {
-    val detail = DisplayMapper.mapDetail(deviceId, state)
-
-    val subtitle = if (isRecording) "Perceptec \u00B7 $deviceCount devices connected"
-    else "Perceptec \u00B7 not recording"
+    val detail = selection.display
 
     Column(modifier = Modifier.fillMaxSize().background(AppColors.bg)) {
-        TopBar(subtitle = subtitle) {
-            if (isRecording && recordingStartedAt != null) {
-                val elapsed = (now - recordingStartedAt).coerceAtLeast(0)
-                val secs = (elapsed / 1000) % 60
-                val mins = (elapsed / 60_000) % 60
-                val hrs = elapsed / 3_600_000
-                val timeStr = "%02d:%02d:%02d".format(hrs, mins, secs)
-                RecordingPill(timeText = timeStr)
-                StopButton(onClick = onStop)
+        TopBar(subtitle = selection.subtitle) {
+            val recordingTime = selection.recordingTime
+            if (recordingTime != null) {
+                RecordingPill(timeText = recordingTime)
+                StopButton(onClick = { onAction(AppAction.Stop) })
             }
         }
 
@@ -56,11 +52,10 @@ fun DetailScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
-            BackLink(onClick = onBack)
+            BackLink(onClick = { onAction(AppAction.Back) })
 
             Spacer(Modifier.height(16.dp))
 
-            // Header: ID + meta + chip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -80,12 +75,11 @@ fun DetailScreen(
                         color = AppColors.text2,
                     )
                 }
-                StatusChip(state.connectionState)
+                StatusChip(selection.connectionState)
             }
 
             Spacer(Modifier.height(20.dp))
 
-            // Readout card
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -139,7 +133,6 @@ fun DetailScreen(
 
             Spacer(Modifier.height(24.dp))
 
-            // 30-second stats
             SectionLabel("LAST 30 SECONDS")
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -153,7 +146,6 @@ fun DetailScreen(
 
             Spacer(Modifier.height(24.dp))
 
-            // Counters
             SectionLabel("COUNTERS SINCE START")
             val counterRows = listOf(
                 listOf(

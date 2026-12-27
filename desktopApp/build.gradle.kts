@@ -19,6 +19,11 @@ compose.desktop {
     application {
         mainClass = "com.noman.device_monitor.MainKt"
 
+        jvmArgs += listOf("LOG_WIRE", "LOG_DEVICE", "LOG_COLOR").mapNotNull { key ->
+            System.getenv(key)?.let { "-D$key=$it" }
+                ?: (project.findProperty(key) as? String)?.let { "-D$key=$it" }
+        }
+
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "com.noman.device_monitor"

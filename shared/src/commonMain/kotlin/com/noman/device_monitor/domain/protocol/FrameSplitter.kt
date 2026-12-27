@@ -1,4 +1,4 @@
-package com.noman.device_monitor.domain
+package com.noman.device_monitor.domain.protocol
 
 class FrameSplitter {
 

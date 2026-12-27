@@ -1,4 +1,4 @@
-package com.noman.device_monitor.ui
+package com.noman.device_monitor
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle

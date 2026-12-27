@@ -3,84 +3,99 @@ package com.noman.device_monitor
 import androidx.compose.runtime.*
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
-import com.noman.device_monitor.device.SocketDeviceGateway
+import com.noman.device_monitor.data.MonitoringRepositoryImpl
+import com.noman.device_monitor.data.device.SocketDeviceDataSource
+import com.noman.device_monitor.data.store.SessionStore
+import com.noman.device_monitor.data.store.SqliteSessionDataSource
 import com.noman.device_monitor.diagnostics.ConsoleEventLog
-import com.noman.device_monitor.domain.*
-import com.noman.device_monitor.store.SessionStore
-import com.noman.device_monitor.ui.App
+import com.noman.device_monitor.domain.EventLog
+import com.noman.device_monitor.ui.AppAction
+import com.noman.device_monitor.ui.AppViewModel
 import kotlinx.coroutines.*
 
-private const val DISCOVERY_HOST = "127.0.0.1"
-private const val DISCOVERY_PORT = 7000
-private val DB_PATH = "${System.getProperty("user.home")}/.device-monitor/device-monitor.db"
-
 fun main(args: Array<String> = emptyArray()) {
-    val logEvents = "--log-events" in args || System.getenv("LOG_EVENTS") == "1"
-    val log: EventLog = if (logEvents) ConsoleEventLog() else EventLog.NOOP
-    if (logEvents) println("Event logging: ON")
-    println("Database: $DB_PATH")
+    val log = createEventLog(args)
+    println("Database: ${AppConfig.DB_PATH}")
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val store = SessionStore.create(DB_PATH)
-    store.markIncomplete()
-    val gateway = SocketDeviceGateway(scope = appScope, log = log)
-    val controller = SessionController(gateway, store, appScope, clock = System::currentTimeMillis, log = log)
+    val (viewModel, repository, sessionDs, deviceDs) = createAppGraph(appScope, log)
 
     application {
-        var discoveredDevices by remember { mutableStateOf(emptyList<DeviceGateway.DeviceInfo>()) }
-        var summary by remember { mutableStateOf<SessionSummary?>(null) }
-        var recordingStartedAt by remember { mutableStateOf<Long?>(null) }
-        var recordingEndedAt by remember { mutableStateOf<Long?>(null) }
-        var now by remember { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { discoverDevices(deviceDs, viewModel) }
+        LaunchedEffect(Unit) { tickLoop(viewModel) }
 
-        LaunchedEffect(Unit) {
-            while (isActive) {
-                delay(200)
-                now = System.currentTimeMillis()
-            }
-        }
-
-        LaunchedEffect(Unit) {
-            while (discoveredDevices.isEmpty()) {
-                discoveredDevices = gateway.discover(DISCOVERY_HOST, DISCOVERY_PORT)
-                if (discoveredDevices.isEmpty()) delay(2000)
-            }
-        }
+        val uiState by viewModel.uiState.collectAsState()
 
         Window(
-            onCloseRequest = {
-                appScope.launch {
-                    if (controller.state.value.isRunning) {
-                        controller.stop()
-                    }
-                    store.close()
-                    exitApplication()
-                }
-            },
+            onCloseRequest = { onClose(appScope, repository, sessionDs, ::exitApplication) },
             title = "Device Monitor",
         ) {
-            App(
-                monitorState = controller.state,
-                discoveredDevices = discoveredDevices,
-                summary = summary,
-                recordingStartedAt = recordingStartedAt,
-                recordingEndedAt = recordingEndedAt,
-                now = now,
-                onStart = {
-                    summary = null
-                    recordingEndedAt = null
-                    recordingStartedAt = System.currentTimeMillis()
-                    controller.start(discoveredDevices)
-                },
-                onStop = {
-                    appScope.launch {
-                        val endTime = System.currentTimeMillis()
-                        val s = controller.stop()
-                        summary = s
-                        recordingEndedAt = endTime
-                    }
-                },
-            )
+            App(uiState = uiState, onAction = viewModel::onAction)
         }
+    }
+}
+
+private fun createEventLog(args: Array<String>): EventLog {
+    val logDevice = args.firstOrNull { it.startsWith("--log-device=") }?.substringAfter("=")
+        ?: System.getenv("LOG_DEVICE")
+        ?: System.getProperty("LOG_DEVICE")
+    val logColor = args.firstOrNull { it.startsWith("--log-color=") }?.substringAfter("=")
+        ?: System.getenv("LOG_COLOR")
+        ?: System.getProperty("LOG_COLOR")
+        ?: "auto"
+
+    val filterNote = if (logDevice != null) " (filtered: $logDevice)" else ""
+    println("Wire logging: ON$filterNote")
+
+    return ConsoleEventLog(deviceFilter = logDevice, colorMode = logColor)
+}
+
+private data class AppGraph(
+    val viewModel: AppViewModel,
+    val repository: MonitoringRepositoryImpl,
+    val sessionDs: SqliteSessionDataSource,
+    val deviceDs: SocketDeviceDataSource,
+)
+
+private fun createAppGraph(scope: CoroutineScope, log: EventLog): AppGraph {
+    val store = SessionStore.create(AppConfig.DB_PATH)
+    val sessionDs = SqliteSessionDataSource(store)
+    sessionDs.markIncomplete()
+    val deviceDs = SocketDeviceDataSource(scope = scope, log = log)
+    val repository = MonitoringRepositoryImpl(deviceDs, sessionDs, scope, clock = System::currentTimeMillis)
+    val viewModel = AppViewModel(repository, scope)
+    return AppGraph(viewModel, repository, sessionDs, deviceDs)
+}
+
+private suspend fun discoverDevices(deviceDs: SocketDeviceDataSource, viewModel: AppViewModel) {
+    while (currentCoroutineContext().isActive) {
+        val devices = deviceDs.discover(AppConfig.DISCOVERY_HOST, AppConfig.DISCOVERY_PORT)
+        if (devices.isNotEmpty()) {
+            viewModel.setDiscoveredDevices(devices)
+            break
+        }
+        delay(AppConfig.DISCOVERY_POLL_MS)
+    }
+}
+
+private suspend fun tickLoop(viewModel: AppViewModel) {
+    while (currentCoroutineContext().isActive) {
+        delay(AppConfig.TICK_INTERVAL_MS)
+        viewModel.onAction(AppAction.Tick(System.currentTimeMillis()))
+    }
+}
+
+private fun onClose(
+    scope: CoroutineScope,
+    repository: MonitoringRepositoryImpl,
+    sessionDs: SqliteSessionDataSource,
+    exit: () -> Unit,
+) {
+    scope.launch {
+        if (repository.state.value.isRunning) {
+            repository.stop()
+        }
+        sessionDs.close()
+        exit()
     }
 }

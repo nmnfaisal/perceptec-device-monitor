@@ -1,9 +1,12 @@
 package com.noman.device_monitor.domain
 
+import com.noman.device_monitor.domain.model.DeviceCommand
+import com.noman.device_monitor.domain.model.DeviceId
+import com.noman.device_monitor.domain.model.EventRecord
+import com.noman.device_monitor.domain.model.ParsedLine
+import com.noman.device_monitor.domain.model.StatusLevel
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -312,6 +315,67 @@ class DeviceMonitorTest {
         assertEquals(1, missing.size)
         assertEquals(2L, missing[0].seq)
         assertEquals(1, m.snapshot(T0 + 10).counters.missing)
+    }
+
+    // --- same-boot reconnect ---
+
+    @Test
+    fun `same-boot reconnect emits Reconnect record and increments counter`() {
+        val m = DeviceMonitor(hello(boot = "BOOT1"))
+        m.onEvent(data(1, 50.0), T0 + 1)
+        m.onEvent(data(2, 50.0), T0 + 2)
+
+        val out = m.onHello(hello(boot = "BOOT1", next = 3), T0 + 100)
+
+        val reconnects = out.records.filterIsInstance<EventRecord.Reconnect>()
+        assertEquals(1, reconnects.size)
+        assertEquals("BOOT1", reconnects[0].bootId)
+        assertEquals(T0 + 100, reconnects[0].arrivalTime)
+        assertEquals(1, m.snapshot(T0 + 100).counters.reconnects)
+    }
+
+    @Test
+    fun `same-boot reconnect preserves watermark and counters`() {
+        val m = DeviceMonitor(hello(boot = "BOOT1"))
+        feedClean(m, 1, 5)
+        m.committed("BOOT1", 5, T0 + 50)
+
+        m.onHello(hello(boot = "BOOT1", next = 6), T0 + 100)
+
+        val snap = m.snapshot(T0 + 100)
+        assertEquals(5, snap.counters.received)
+        assertEquals(1, snap.counters.reconnects)
+    }
+
+    // --- missing record timestamps ---
+
+    @Test
+    fun `missing records from retries carry arrival time`() {
+        val m = DeviceMonitor(hello())
+        m.onEvent(data(1, 50.0), T0)
+        m.onEvent(data(3, 50.0), T0 + 1) // gap at 2
+
+        m.tick(T0 + 1001)
+        m.tick(T0 + 2001)
+        val out = m.tick(T0 + 3001) // exhausted → missing
+
+        val missing = out.records.filterIsInstance<EventRecord.Missing>()
+        assertEquals(1, missing.size)
+        assertEquals(T0 + 3001, missing[0].arrivalTime)
+    }
+
+    @Test
+    fun `missing records from stop carry arrival time`() {
+        val m = DeviceMonitor(hello())
+        m.onEvent(data(1, 50.0), T0 + 1)
+        m.onEvent(data(3, 50.0), T0 + 3) // gap at 2
+
+        val stopTime = T0 + 10_000
+        val out = m.stop(stopTime)
+
+        val missing = out.records.filterIsInstance<EventRecord.Missing>()
+        assertEquals(1, missing.size)
+        assertEquals(stopTime, missing[0].arrivalTime)
     }
 
     // --- broken lines ---

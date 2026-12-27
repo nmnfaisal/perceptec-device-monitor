@@ -1,32 +1,35 @@
-package com.noman.device_monitor.store
+package com.noman.device_monitor.data.store
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
-import com.noman.device_monitor.domain.*
+import com.noman.device_monitor.data.CommittedInfo
+import com.noman.device_monitor.domain.model.DeviceId
+import com.noman.device_monitor.domain.model.EventRecord
+import com.noman.device_monitor.store.DeviceMonitorDatabase
 import com.noman.devicemonitor.store.Event
 import com.noman.devicemonitor.store.Session
 import java.io.File
 import java.util.UUID
 
-class SessionStore(private val driver: JdbcSqliteDriver) : StoreWriter {
+class SessionStore(private val driver: JdbcSqliteDriver) {
 
     private val db = DeviceMonitorDatabase(driver)
     private val q = db.deviceMonitorQueries
 
-    override fun startSession(startedAt: Long): String {
+    fun startSession(startedAt: Long): String {
         val id = UUID.randomUUID().toString()
         q.startSession(id, startedAt)
         return id
     }
 
-    override fun completeSession(sessionId: String, endedAt: Long) {
+    fun completeSession(sessionId: String, endedAt: Long) {
         q.completeSession(endedAt, sessionId)
     }
 
-    override fun markIncomplete() {
+    fun markIncomplete() {
         q.markIncomplete()
     }
 
-    override fun insertEvents(
+    fun insertEvents(
         sessionId: String,
         events: List<Pair<DeviceId, EventRecord>>,
     ): List<CommittedInfo> {
@@ -87,6 +90,34 @@ class SessionStore(private val driver: JdbcSqliteDriver) : StoreWriter {
                         )
                     }
 
+                    is EventRecord.Disconnect -> {
+                        q.insertEvent(
+                            session_id = sessionId,
+                            device_id = deviceId.value,
+                            boot_id = null, seq = null,
+                            kind = "disconnect",
+                            device_timestamp = null,
+                            arrival_time = record.arrivalTime,
+                            data_value = null, out_of_range = null,
+                            level = null, code = null, message = null,
+                            detail = null, missing_reason = null,
+                        )
+                    }
+
+                    is EventRecord.Reconnect -> {
+                        q.insertEvent(
+                            session_id = sessionId,
+                            device_id = deviceId.value,
+                            boot_id = record.bootId, seq = null,
+                            kind = "reconnect",
+                            device_timestamp = null,
+                            arrival_time = record.arrivalTime,
+                            data_value = null, out_of_range = null,
+                            level = null, code = null, message = null,
+                            detail = null, missing_reason = null,
+                        )
+                    }
+
                     is EventRecord.Missing -> {
                         q.insertEvent(
                             session_id = sessionId,
@@ -95,7 +126,7 @@ class SessionStore(private val driver: JdbcSqliteDriver) : StoreWriter {
                             seq = record.seq,
                             kind = "missing",
                             device_timestamp = null,
-                            arrival_time = 0,
+                            arrival_time = record.arrivalTime,
                             data_value = null, out_of_range = null,
                             level = null, code = null, message = null,
                             detail = null,

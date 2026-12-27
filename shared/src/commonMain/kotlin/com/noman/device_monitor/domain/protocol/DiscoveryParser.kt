@@ -1,4 +1,6 @@
-package com.noman.device_monitor.domain
+package com.noman.device_monitor.domain.protocol
+
+import com.noman.device_monitor.domain.model.DeviceId
 
 object DiscoveryParser {
 

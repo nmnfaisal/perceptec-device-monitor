@@ -128,6 +128,100 @@ Tests: the display-mapper unit test if not already added; no Compose tests.
 Commit (manual): `feat(ui): overview and detail`.
 Traces: FR-L1, FR-L2, FR-L3, FR-L4, FR-U1, FR-U2, FR-U3, FR-U4, FR-U5, PR-12.
 
+### Phase 6.5: Architecture correction
+
+Goal: fix data-integrity bugs found during review (D1–D10 in the architecture divergence report), then restructure to match DESIGN.md. No UI changes; no behaviour change beyond step (a).
+
+#### Step a: Data-integrity fixes
+
+Tests first (failing, then green):
+- A disconnect produces an `EventRecord.Disconnect` with an arrival timestamp, stored as kind `disconnect`.
+- A same-boot reconnect produces an `EventRecord.Reconnect`, increments the reconnect counter, and is stored as kind `reconnect`.
+- Reconnects appear in the Stop summary and on the detail screen (counter > 0 after a reconnect).
+- The Stop summary includes missing values finalised during stop (computed from the durable record, not from pre-stop snapshots).
+- `EventRecord.Missing` carries an `arrivalTime`; the store writes a real timestamp (not 0).
+
+Fixes:
+- Add `EventRecord.Disconnect(arrivalTime: Long)` and `EventRecord.Reconnect(arrivalTime: Long, bootId: String)`.
+- `DeviceMonitor.onHello` with same boot: emit a Reconnect record and increment `reconnectCount`.
+- `SocketDeviceGateway`: emit a Disconnect record via `recordsCallback` when the socket drops.
+- Add `arrivalTime: Long` to `EventRecord.Missing`; pass `now` from every call site.
+- `SessionStore`: add insert paths for the two new event kinds.
+- `SessionController.stop`: compute summary from the database after flush (matching DESIGN.md §5), not from pre-stop snapshots. Add `StoreWriter.loadSummary(sessionId)` or equivalent.
+
+Done when: `./gradlew :shared:jvmTest` green.
+Commit: `fix(domain): record disconnects and reconnects; timestamp missing events; fix summary`.
+Traces: FR-S1, FR-F3, FR-D1, FR-D2.
+
+#### Step b: Extract the two data sources
+
+Tests: existing tests continue to pass. New tests confirm:
+- `DeviceDataSource` emits `Connected(hello)`, `Line(parsed)`, `Disconnected` events.
+- `SessionDataSource` round-trips events and sessions.
+
+Fixes:
+- `DeviceDataSource` interface in domain: `discover()`, `connect()` → emits a sealed `DeviceEvent` (Connected, Line, Disconnected). No monitors, no counters.
+- `SessionDataSource` interface in domain: `startSession`, `insertEvents`, `completeSession`, `markIncomplete`, `loadSummary`.
+- `SocketDeviceDataSource` extracted from `SocketDeviceGateway`: sockets, framing, parsing, reconnect backoff, sending commands. No monitor, no snapshot.
+- `SqliteSessionDataSource` extracted from `SessionStore`: clean interface boundary, no generated types leak.
+
+Done when: `./gradlew :shared:jvmTest` green. No behaviour change.
+Commit: `refactor(data): extract DeviceDataSource and SessionDataSource`.
+Traces: DR-4.
+
+#### Step c: MonitoringRepositoryImpl
+
+Tests first (with fake data sources):
+- ACK advances only after commit returns.
+- Same-boot reconnect: monitor state preserved, reconnect record emitted.
+- Restart (new boot): open gaps finalised as missing, restart record emitted.
+- Stop order: close data source → finalise gaps → flush → complete.
+- Write failure: ACK stops, critical error surfaced, further records not flushed.
+
+Fixes:
+- `MonitoringRepository` interface in domain: `start`, `stop`, `state: StateFlow<MonitorState>`.
+- `MonitoringRepositoryImpl` owns one `DeviceMonitor` per device. One coroutine per device owns its monitor (events, ticks, commits) — no locks. Bounded channel (~2000 events). Connects `DeviceDataSource` events to monitor inputs. Commits via `SessionDataSource`; calls `monitor.committed` on success. Exposes `StateFlow<MonitorState>`.
+- Delete `SessionController`, `DeviceGateway` interface, `StoreWriter` interface.
+- Migrate all `SessionControllerTest` cases.
+
+Done when: `./gradlew :shared:jvmTest` green. No behaviour change.
+Commit: `refactor(data): MonitoringRepositoryImpl replaces SessionController`.
+Traces: DR-4, FR-F5.
+
+#### Step d: AppViewModel
+
+Tests first:
+- Discovery state before Start.
+- Start/Stop transitions update `AppUiState` correctly.
+- Selected device navigation.
+- Timer updates.
+- Summary displayed after stop.
+- `DisplayMapper` called (tile and detail displays produced).
+
+Fixes:
+- `AppUiState`: sealed hierarchy covering discovery, recording, and summary screens.
+- `AppAction`: sealed interface (`Start`, `Stop`, `SelectDevice`, `Back`, `ViewDevices`, `Tick`).
+- `AppViewModel`: owns discovery list, timer, summary, selected device; depends on `MonitoringRepository` only; maps to `AppUiState` using `DisplayMapper`.
+- Composables receive `AppUiState` and emit `AppAction` only.
+- `main.kt` reduced to wiring and window close.
+
+Done when: `./gradlew :shared:jvmTest` green. No behaviour change.
+Commit: `refactor(ui): AppViewModel owns screen state`.
+Traces: DR-3, FR-U1–FR-U5.
+
+#### Step e: Package moves
+
+No logic changes. Only `package` declarations, `import` statements, and file locations.
+- `domain`: models, `DeviceMonitor`, `MonitoringRepository` interface. No I/O imports.
+- `data`: `MonitoringRepositoryImpl`, `DeviceDataSource` interface, `SessionDataSource` interface.
+- `data.device` (jvmMain): `SocketDeviceDataSource`.
+- `data.store` (jvmMain): `SqliteSessionDataSource`.
+- `ui`: `AppViewModel`, `AppUiState`, `AppAction`, `DisplayMapper`, composables.
+- Remove dead files (`DeviceGateway.kt`, `SessionController.kt`, `StoreWriter.kt`).
+
+Done when: `./gradlew :shared:jvmTest` green. No runtime import of `java.net` or SQLite in `domain`.
+Commit: `refactor: package moves and import fixes`.
+
 ### Phase 7: Hardening and docs [40m]
 Goal: prove it under load and write the graded documents.
 Build: run against `--devices 20 --seed <n>`, confirm the counters and states, and that the UI stays responsive without unbounded memory (PR-16). Write README (build and run, the database path, setup and why, limitations, next steps, time spent), UX.md (flows, and three screenshots: overview with 20 devices, detail, an error state), and AI.md (how AI was used, three to five prompt excerpts including one where it was wrong and how it was caught, how generated code was verified). Finalise DEPENDENCIES.md.

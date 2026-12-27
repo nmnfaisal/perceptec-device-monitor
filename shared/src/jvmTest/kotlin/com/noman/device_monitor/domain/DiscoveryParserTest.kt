@@ -1,5 +1,7 @@
 package com.noman.device_monitor.domain
 
+import com.noman.device_monitor.domain.model.DeviceId
+import com.noman.device_monitor.domain.protocol.DiscoveryParser
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

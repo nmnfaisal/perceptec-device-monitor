@@ -1,5 +1,6 @@
 package com.noman.device_monitor.domain
 
+import com.noman.device_monitor.domain.model.DeviceId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

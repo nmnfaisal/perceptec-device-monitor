@@ -1,4 +1,4 @@
-package com.noman.device_monitor.domain
+package com.noman.device_monitor.domain.model
 
 sealed interface EventRecord {
 
@@ -26,9 +26,19 @@ sealed interface EventRecord {
         val raw: String,
     ) : EventRecord
 
+    data class Disconnect(
+        val arrivalTime: Long,
+    ) : EventRecord
+
+    data class Reconnect(
+        val arrivalTime: Long,
+        val bootId: String,
+    ) : EventRecord
+
     data class Missing(
         val bootId: String,
         val seq: Long,
+        val arrivalTime: Long,
         val reason: String,
     ) : EventRecord
 

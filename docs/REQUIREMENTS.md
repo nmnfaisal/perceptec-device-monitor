@@ -32,8 +32,8 @@ In scope: the two screens, session recording that survives restarts with crash-c
 - FR-F5: A database open or write failure stops ACKing and is shown as a critical error.
 
 **Diagnostics**
-- FR-D1: A timestamped event log is persisted with the session, covering broken lines, gaps, disconnects, reconnects, restarts, overflow, and missing values, not only counters.
-- FR-D2: A per-session integrity summary at Stop: received, lost, broken, out-of-range, overflow drops, reconnects, restarts, missing.
+- FR-D1: A timestamped event log is persisted with the session, covering broken lines, gaps, disconnects, reconnects, restarts, overflow, and missing values, not only counters. Every event row carries an arrival timestamp, including missing-value records.
+- FR-D2: A per-session integrity summary at Stop: received, lost, broken, out-of-range, overflow drops, reconnects, restarts, missing. The summary reflects the final count after the Stop sequence completes, including values finalised as missing during shutdown.
 
 **User interface**
 - FR-U1: The overview holds the session Start and Stop control.

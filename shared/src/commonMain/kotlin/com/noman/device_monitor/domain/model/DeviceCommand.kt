@@ -1,4 +1,4 @@
-package com.noman.device_monitor.domain
+package com.noman.device_monitor.domain.model
 
 sealed interface DeviceCommand {
     data class Ack(val seq: Long) : DeviceCommand

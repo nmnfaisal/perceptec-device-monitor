@@ -1,5 +1,13 @@
 package com.noman.device_monitor.domain
 
+import com.noman.device_monitor.domain.model.Counters
+import com.noman.device_monitor.domain.model.DeviceCommand
+import com.noman.device_monitor.domain.model.DeviceId
+import com.noman.device_monitor.domain.model.DeviceSnapshot
+import com.noman.device_monitor.domain.model.EventRecord
+import com.noman.device_monitor.domain.model.ParsedLine
+import com.noman.device_monitor.domain.model.StatusLevel
+import com.noman.device_monitor.domain.model.WindowStats
 import kotlin.math.max
 import kotlin.math.min
 
@@ -66,10 +74,13 @@ class DeviceMonitor(hello: ParsedLine.Hello) {
     }
 
     fun onHello(hello: ParsedLine.Hello, now: Long): MonitorOutput {
-        if (hello.boot == currentBootId) return MonitorOutput()
+        if (hello.boot == currentBootId) {
+            reconnectCount++
+            return MonitorOutput(records = listOf(EventRecord.Reconnect(now, currentBootId)))
+        }
 
         val records = mutableListOf<EventRecord>()
-        finalisePendingGaps("device restarted", records)
+        finalisePendingGaps("device restarted", now, records)
         records.add(EventRecord.Restart(now, currentBootId, hello.boot, hello.next))
         restartCount++
 
@@ -106,7 +117,7 @@ class DeviceMonitor(hello: ParsedLine.Hello) {
 
     fun stop(now: Long): MonitorOutput {
         val records = mutableListOf<EventRecord>()
-        finalisePendingGaps("session ended", records)
+        finalisePendingGaps("session ended", now, records)
         return MonitorOutput(records = records)
     }
 
@@ -154,7 +165,8 @@ class DeviceMonitor(hello: ParsedLine.Hello) {
         received++
         if (outOfRange) outOfRangeCount++
 
-        records.add(EventRecord.Data(
+        records.add(
+            EventRecord.Data(
             bootId = currentBootId, seq = event.seq,
             deviceTimestamp = event.timestamp, arrivalTime = now,
             value = event.value, outOfRange = outOfRange,
@@ -196,11 +208,12 @@ class DeviceMonitor(hello: ParsedLine.Hello) {
                 return MonitorOutput(commands = commands, records = records)
             }
             "RESEND_UNAVAILABLE" -> {
-                handleResendUnavailable(event, records)
+                handleResendUnavailable(event, now, records)
             }
         }
 
-        records.add(EventRecord.Status(
+        records.add(
+            EventRecord.Status(
             bootId = currentBootId, seq = event.seq,
             deviceTimestamp = event.timestamp, arrivalTime = now,
             level = event.level, code = event.code, message = event.message,
@@ -221,7 +234,8 @@ class DeviceMonitor(hello: ParsedLine.Hello) {
         commands: MutableList<DeviceCommand>, records: MutableList<EventRecord>,
     ) {
         hadOverflow = true
-        records.add(EventRecord.Overflow(
+        records.add(
+            EventRecord.Overflow(
             bootId = currentBootId, seq = event.seq,
             deviceTimestamp = event.timestamp, arrivalTime = now,
             discardedRange = event.message,
@@ -232,7 +246,7 @@ class DeviceMonitor(hello: ParsedLine.Hello) {
             if (seq < lowestUnaccounted) continue
             if (seq in accountedAbove) continue
             pendingResends.remove(seq)
-            records.add(EventRecord.Missing(currentBootId, seq, "overflow"))
+            records.add(EventRecord.Missing(currentBootId, seq, now, "overflow"))
             missingCount++
             accountFor(seq)
         }
@@ -242,14 +256,14 @@ class DeviceMonitor(hello: ParsedLine.Hello) {
     }
 
     private fun handleResendUnavailable(
-        event: ParsedLine.Status, records: MutableList<EventRecord>,
+        event: ParsedLine.Status, now: Long, records: MutableList<EventRecord>,
     ) {
         val range = parseRange(event.message) ?: return
         for (seq in range) {
             if (seq < lowestUnaccounted) continue
             if (seq in accountedAbove) continue
             pendingResends.remove(seq)
-            records.add(EventRecord.Missing(currentBootId, seq, "resend unavailable"))
+            records.add(EventRecord.Missing(currentBootId, seq, now, "resend unavailable"))
             missingCount++
             accountFor(seq)
         }
@@ -305,7 +319,7 @@ class DeviceMonitor(hello: ParsedLine.Hello) {
 
         for (seq in expired) {
             pendingResends.remove(seq)
-            records.add(EventRecord.Missing(currentBootId, seq, "retries exhausted"))
+            records.add(EventRecord.Missing(currentBootId, seq, now, "retries exhausted"))
             missingCount++
             accountFor(seq)
         }
@@ -315,9 +329,9 @@ class DeviceMonitor(hello: ParsedLine.Hello) {
         }
     }
 
-    private fun finalisePendingGaps(reason: String, records: MutableList<EventRecord>) {
+    private fun finalisePendingGaps(reason: String, now: Long, records: MutableList<EventRecord>) {
         for ((seq, _) in pendingResends) {
-            records.add(EventRecord.Missing(currentBootId, seq, reason))
+            records.add(EventRecord.Missing(currentBootId, seq, now, reason))
             missingCount++
             accountFor(seq)
         }

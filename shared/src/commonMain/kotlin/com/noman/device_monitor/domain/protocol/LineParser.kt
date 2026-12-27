@@ -1,4 +1,8 @@
-package com.noman.device_monitor.domain
+package com.noman.device_monitor.domain.protocol
+
+import com.noman.device_monitor.domain.model.DeviceId
+import com.noman.device_monitor.domain.model.ParsedLine
+import com.noman.device_monitor.domain.model.StatusLevel
 
 object LineParser {
 
