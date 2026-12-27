@@ -30,6 +30,7 @@ fun main(args: Array<String> = emptyArray()) {
         var discoveredDevices by remember { mutableStateOf(emptyList<DeviceGateway.DeviceInfo>()) }
         var summary by remember { mutableStateOf<SessionSummary?>(null) }
         var recordingStartedAt by remember { mutableStateOf<Long?>(null) }
+        var recordingEndedAt by remember { mutableStateOf<Long?>(null) }
         var now by remember { mutableStateOf(System.currentTimeMillis()) }
 
         LaunchedEffect(Unit) {
@@ -63,17 +64,20 @@ fun main(args: Array<String> = emptyArray()) {
                 discoveredDevices = discoveredDevices,
                 summary = summary,
                 recordingStartedAt = recordingStartedAt,
+                recordingEndedAt = recordingEndedAt,
                 now = now,
                 onStart = {
                     summary = null
+                    recordingEndedAt = null
                     recordingStartedAt = System.currentTimeMillis()
                     controller.start(discoveredDevices)
                 },
                 onStop = {
                     appScope.launch {
+                        val endTime = System.currentTimeMillis()
                         val s = controller.stop()
                         summary = s
-                        recordingStartedAt = null
+                        recordingEndedAt = endTime
                     }
                 },
             )

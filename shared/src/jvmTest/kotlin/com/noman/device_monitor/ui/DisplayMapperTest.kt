@@ -124,7 +124,7 @@ class DisplayMapperTest {
             ),
         )
         val header = DisplayMapper.mapHeader(state, startedAt = 0, now = 65_000)
-        assertEquals("1:05", header.recordingTime)
+        assertEquals("00:01:05", header.recordingTime)
         assertEquals(2, header.statusCounts[ConnectionState.LIVE])
         assertEquals(1, header.statusCounts[ConnectionState.SILENT])
     }
@@ -133,7 +133,7 @@ class DisplayMapperTest {
     fun `header shows hours when recording exceeds one hour`() {
         val state = MonitorState(isRunning = true)
         val header = DisplayMapper.mapHeader(state, startedAt = 0, now = 3_661_000)
-        assertEquals("1:01:01", header.recordingTime)
+        assertEquals("01:01:01", header.recordingTime)
     }
 
     @Test
@@ -142,5 +142,50 @@ class DisplayMapperTest {
         val tile = DisplayMapper.mapTile(dev1, state)
         assertEquals("--", tile.valueText)
         assertEquals("", tile.type)
+    }
+
+    @Test
+    fun `foot note shows reconnecting text`() {
+        val state = DeviceState(ConnectionState.RECONNECTING, baseSnapshot)
+        val tile = DisplayMapper.mapTile(dev1, state)
+        assertEquals("Reconnecting", tile.footNote)
+    }
+
+    @Test
+    fun `foot note is empty when badge present`() {
+        val snap = baseSnapshot.copy(isOutOfRange = true)
+        val state = DeviceState(ConnectionState.LIVE, snap)
+        val tile = DisplayMapper.mapTile(dev1, state)
+        assertEquals("", tile.footNote)
+    }
+
+    @Test
+    fun `foot note shows silent text`() {
+        val state = DeviceState(ConnectionState.SILENT, baseSnapshot)
+        val tile = DisplayMapper.mapTile(dev1, state)
+        assertEquals("No data", tile.footNote)
+    }
+
+    @Test
+    fun `oor detail shows below range`() {
+        val snap = baseSnapshot.copy(currentValue = -5.0, isOutOfRange = true)
+        val state = DeviceState(ConnectionState.LIVE, snap)
+        val detail = DisplayMapper.mapDetail(dev1, state)
+        assertEquals("OUT OF RANGE \u00B7 BELOW 0.0", detail.oorDetail)
+    }
+
+    @Test
+    fun `oor detail shows above range`() {
+        val snap = baseSnapshot.copy(currentValue = 150.0, isOutOfRange = true)
+        val state = DeviceState(ConnectionState.LIVE, snap)
+        val detail = DisplayMapper.mapDetail(dev1, state)
+        assertEquals("OUT OF RANGE \u00B7 ABOVE 100.0", detail.oorDetail)
+    }
+
+    @Test
+    fun `oor detail is empty when in range`() {
+        val state = DeviceState(ConnectionState.LIVE, baseSnapshot)
+        val detail = DisplayMapper.mapDetail(dev1, state)
+        assertEquals("", detail.oorDetail)
     }
 }

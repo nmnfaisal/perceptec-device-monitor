@@ -16,6 +16,7 @@ object DisplayMapper {
         val connectionLabel: String,
         val isOutOfRange: Boolean,
         val hadOverflow: Boolean,
+        val footNote: String = "",
     )
 
     data class DetailDisplay(
@@ -35,6 +36,7 @@ object DisplayMapper {
         val statsMax: String,
         val sampleCount: Int,
         val counters: CounterDisplay,
+        val oorDetail: String = "",
     )
 
     data class CounterDisplay(
@@ -74,6 +76,15 @@ object DisplayMapper {
             else -> Severity.NORMAL
         }
 
+        val footNote = when {
+            snap?.hadOverflow == true -> ""
+            snap?.isOutOfRange == true -> ""
+            conn == ConnectionState.SILENT -> "No data"
+            conn == ConnectionState.RECONNECTING -> "Reconnecting"
+            conn == ConnectionState.ERROR -> "No HELLO \u00B7 retrying"
+            else -> ""
+        }
+
         return TileDisplay(
             id = deviceId.value,
             type = snap?.type ?: "",
@@ -84,6 +95,7 @@ object DisplayMapper {
             connectionLabel = conn.name.lowercase().replaceFirstChar { it.uppercase() },
             isOutOfRange = snap?.isOutOfRange ?: false,
             hadOverflow = snap?.hadOverflow ?: false,
+            footNote = footNote,
         )
     }
 
@@ -91,6 +103,14 @@ object DisplayMapper {
         val snap = state.snapshot
         val tile = mapTile(deviceId, state)
         val stats = snap?.stats30s
+
+        val oorDetail = if (snap?.isOutOfRange == true && snap.currentValue != null) {
+            when {
+                snap.currentValue < snap.rangeMin -> "OUT OF RANGE \u00B7 BELOW ${formatDecimal(snap.rangeMin)}"
+                snap.currentValue > snap.rangeMax -> "OUT OF RANGE \u00B7 ABOVE ${formatDecimal(snap.rangeMax)}"
+                else -> "OUT OF RANGE"
+            }
+        } else ""
 
         return DetailDisplay(
             id = tile.id,
@@ -112,6 +132,7 @@ object DisplayMapper {
                 CounterDisplay(c.received, c.outOfRange, c.info, c.warn, c.error,
                     c.broken, c.lost, c.reconnects, c.restarts, c.missing)
             } ?: CounterDisplay(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+            oorDetail = oorDetail,
         )
     }
 
@@ -120,8 +141,7 @@ object DisplayMapper {
         val secs = (elapsed / 1000) % 60
         val mins = (elapsed / 60_000) % 60
         val hrs = elapsed / 3_600_000
-        val timeStr = if (hrs > 0) "%d:%02d:%02d".format(hrs, mins, secs)
-        else "%d:%02d".format(mins, secs)
+        val timeStr = "%02d:%02d:%02d".format(hrs, mins, secs)
 
         val counts = mutableMapOf<ConnectionState, Int>()
         for ((_, ds) in state.devices) {

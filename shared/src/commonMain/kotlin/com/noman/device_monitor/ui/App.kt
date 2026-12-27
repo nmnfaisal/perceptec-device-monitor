@@ -14,12 +14,19 @@ fun App(
     discoveredDevices: List<DeviceGateway.DeviceInfo>,
     summary: SessionSummary?,
     recordingStartedAt: Long?,
+    recordingEndedAt: Long?,
     now: Long,
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
     val state by monitorState.collectAsState()
     var selectedDevice by remember { mutableStateOf<DeviceId?>(null) }
+    var showDiscoveryAfterSummary by remember { mutableStateOf(false) }
+
+    // Reset discovery flag when a new recording starts
+    LaunchedEffect(state.isRunning) {
+        if (state.isRunning) showDiscoveryAfterSummary = false
+    }
 
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -28,19 +35,27 @@ fun App(
                 DetailScreen(
                     deviceId = sel,
                     state = state.devices[sel]!!,
+                    isRecording = state.isRunning,
+                    recordingStartedAt = recordingStartedAt,
+                    now = now,
+                    deviceCount = discoveredDevices.size,
                     onBack = { selectedDevice = null },
+                    onStop = onStop,
                 )
             } else {
                 selectedDevice = null
+                val effectiveSummary = if (showDiscoveryAfterSummary) null else summary
                 OverviewScreen(
                     state = state,
                     discoveredDevices = discoveredDevices,
-                    summary = summary,
+                    summary = effectiveSummary,
                     recordingStartedAt = recordingStartedAt,
+                    recordingEndedAt = recordingEndedAt,
                     now = now,
                     onStart = onStart,
                     onStop = onStop,
                     onDeviceClick = { selectedDevice = it },
+                    onViewDevices = { showDiscoveryAfterSummary = true },
                 )
             }
         }
