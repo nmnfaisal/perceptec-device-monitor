@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,14 +64,14 @@ fun DetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    androidx.compose.material3.Text(
+                    Text(
                         text = detail.id,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = AppColors.text,
                     )
                     Spacer(Modifier.height(2.dp))
-                    androidx.compose.material3.Text(
+                    Text(
                         text = "${detail.type} \u00B7 ${detail.unit} \u00B7 Range ${detail.rangeMin}\u2013${detail.rangeMax}",
                         fontSize = 13.sp,
                         color = AppColors.text2,
@@ -88,7 +90,7 @@ fun DetailScreen(
                     .padding(vertical = 28.dp, horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                androidx.compose.material3.Text(
+                Text(
                     text = "CURRENT VALUE",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -97,7 +99,7 @@ fun DetailScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 if (detail.valueText == "--") {
-                    androidx.compose.material3.Text(
+                    Text(
                         text = "--",
                         style = numericStyle(48.sp, FontWeight.Bold, AppColors.stale),
                     )
@@ -107,7 +109,7 @@ fun DetailScreen(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        androidx.compose.material3.Text(
+                        Text(
                             text = parts[0],
                             style = numericStyle(
                                 48.sp,
@@ -116,7 +118,7 @@ fun DetailScreen(
                             ),
                         )
                         if (parts.size > 1) {
-                            androidx.compose.material3.Text(
+                            Text(
                                 text = parts[1],
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -193,26 +195,20 @@ fun DetailScreen(
 private fun CounterRow(
     label: String,
     value: Long,
-    valueColor: androidx.compose.ui.graphics.Color,
+    valueColor: Color,
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier
-            .padding(vertical = 6.dp)
-            .border(
-                width = 0.dp,
-                color = androidx.compose.ui.graphics.Color.Transparent,
-                shape = RoundedCornerShape(0.dp),
-            ),
+        modifier = modifier.padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        androidx.compose.material3.Text(
+        Text(
             text = label,
             fontSize = 13.sp,
             color = AppColors.text2,
         )
-        androidx.compose.material3.Text(
+        Text(
             text = "%,d".format(value),
             style = numericStyle(14.sp, FontWeight.Bold, valueColor),
             maxLines = 1,
