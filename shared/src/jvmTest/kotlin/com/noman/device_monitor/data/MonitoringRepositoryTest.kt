@@ -367,7 +367,7 @@ class MonitoringRepositoryTest {
     class FakeDeviceDataSource : DeviceDataSource {
         val callLog = mutableListOf<String>()
         val sentCommands = mutableListOf<Pair<DeviceId, List<DeviceCommand>>>()
-        private var onEvent: ((DeviceId, DeviceEvent) -> Unit)? = null
+        private var onEvent: (suspend (DeviceId, DeviceEvent) -> Unit)? = null
         private var onState: ((DeviceId, ConnectionState) -> Unit)? = null
 
         override suspend fun discover(host: String, port: Int) =
@@ -375,7 +375,7 @@ class MonitoringRepositoryTest {
 
         override fun startAll(
             devices: List<DeviceInfo>,
-            onEvent: (DeviceId, DeviceEvent) -> Unit,
+            onEvent: suspend (DeviceId, DeviceEvent) -> Unit,
             onStateChange: (DeviceId, ConnectionState) -> Unit,
         ) {
             callLog.add("startAll")
@@ -391,7 +391,7 @@ class MonitoringRepositoryTest {
             callLog.add("stop")
         }
 
-        fun simulateEvent(deviceId: DeviceId, event: DeviceEvent) {
+        suspend fun simulateEvent(deviceId: DeviceId, event: DeviceEvent) {
             onEvent?.invoke(deviceId, event)
         }
 

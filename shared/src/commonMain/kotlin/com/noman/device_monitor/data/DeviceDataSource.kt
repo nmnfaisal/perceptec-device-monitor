@@ -18,7 +18,7 @@ interface DeviceDataSource {
 
     fun startAll(
         devices: List<DeviceInfo>,
-        onEvent: (DeviceId, DeviceEvent) -> Unit,
+        onEvent: suspend (DeviceId, DeviceEvent) -> Unit,
         onStateChange: (DeviceId, ConnectionState) -> Unit,
     )
 

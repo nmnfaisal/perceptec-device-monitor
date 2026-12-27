@@ -32,7 +32,7 @@ class SocketDeviceDataSource(
     private val jobs = mutableListOf<Job>()
     private val lock = Any()
 
-    private var eventCallback: ((DeviceId, DeviceEvent) -> Unit)? = null
+    private var eventCallback: (suspend (DeviceId, DeviceEvent) -> Unit)? = null
     private var stateCallback: ((DeviceId, ConnectionState) -> Unit)? = null
 
     override suspend fun discover(host: String, port: Int): List<DeviceInfo> =
@@ -56,7 +56,7 @@ class SocketDeviceDataSource(
 
     override fun startAll(
         devices: List<DeviceInfo>,
-        onEvent: (DeviceId, DeviceEvent) -> Unit,
+        onEvent: suspend (DeviceId, DeviceEvent) -> Unit,
         onStateChange: (DeviceId, ConnectionState) -> Unit,
     ) {
         eventCallback = onEvent

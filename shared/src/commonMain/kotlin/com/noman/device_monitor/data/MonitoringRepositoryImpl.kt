@@ -68,7 +68,7 @@ class MonitoringRepositoryImpl(
         deviceDataSource.startAll(
             devices = devices,
             onEvent = { deviceId, event ->
-                actors[deviceId]?.channel?.trySend(ActorMsg.Event(event))
+                actors[deviceId]?.channel?.send(ActorMsg.Event(event))
             },
             onStateChange = { deviceId, newState ->
                 connectionStates.update { it + (deviceId to newState) }
@@ -111,7 +111,7 @@ class MonitoringRepositoryImpl(
                             deviceSnapshots.update { it + (deviceId to m.snapshot(event.timestamp)) }
                         }
                         is DeviceEvent.Disconnected -> {
-                            recordsChannel.trySend(deviceId to EventRecord.Disconnect(clock()))
+                            recordsChannel.send(deviceId to EventRecord.Disconnect(clock()))
                         }
                     }
                 }
@@ -140,9 +140,9 @@ class MonitoringRepositoryImpl(
         }
     }
 
-    private fun processOutput(deviceId: DeviceId, output: MonitorOutput) {
+    private suspend fun processOutput(deviceId: DeviceId, output: MonitorOutput) {
         for (r in output.records) {
-            recordsChannel.trySend(deviceId to r)
+            recordsChannel.send(deviceId to r)
         }
         if (output.commands.isNotEmpty()) {
             deviceDataSource.send(deviceId, output.commands)
