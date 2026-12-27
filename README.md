@@ -38,25 +38,99 @@ LOG_COLOR=always ./gradlew :desktopApp:run
 
 ## Architecture
 
+### Data flow
+
+The app follows **MVVM with unidirectional data flow**. Data enters from TCP sockets at the bottom, flows up through pure domain logic, and reaches the UI as immutable state. User intent flows back down as sealed `AppAction` types.
+
 ```
-desktopApp/          Thin launcher: main(), Window, DI wiring
+┌─────────────────────────────────────────────────────────────────────┐
+│  UI Layer (Compose Desktop)                                         │
+│                                                                     │
+│  OverviewScreen ◄──── AppUiState (sealed) ◄──── AppViewModel        │
+│  DetailScreen        Discovering │               ▲  │               │
+│                      Recording   │               │  │               │
+│                      SessionComplete             │  ▼               │
+│                                          AppAction (sealed)         │
+│                                          Start │ Stop │ Select │ …  │
+└──────────────────────────────────┬──────────────────────────────────┘
+                                   │ observes StateFlow<MonitorState>
+                                   │
+┌──────────────────────────────────┼──────────────────────────────────┐
+│  Domain Layer (pure Kotlin, zero I/O imports)                       │
+│                                  │                                  │
+│  MonitoringRepository (interface)│                                  │
+│                                  │                                  │
+│  DeviceMonitor ─── pure state machine                               │
+│  gap detection, dedup, ACK watermark, silence, restart              │
+│                                                                     │
+│  Models: DeviceId, EventRecord, MonitorState, ParsedLine, ...       │
+│  Parsers: LineParser, DiscoveryParser (never throw)                 │
+└──────────────────────────────────┬──────────────────────────────────┘
+                                   │ implements
+                                   │
+┌──────────────────────────────────┼──────────────────────────────────┐
+│  Data Layer (I/O behind domain interfaces)                          │
+│                                  │                                  │
+│  MonitoringRepositoryImpl ───────┤                                  │
+│    │                             │                                  │
+│    ├── DeviceDataSource ──► SocketDeviceDataSource (TCP/reconnect)  │
+│    │     DeviceEvent ──► Connected │ Line │ Disconnected            │
+│    │                                                                │
+│    ├── SessionDataSource ──► SqliteSessionDataSource (SQLDelight)   │
+│    │     save-before-ACK: write ──► then ACK                        │
+│    │                                                                │
+│    └── 250ms flush loop ──► bounded channel (2000 records)          │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### Dependency rule
+
+```
+  ui ──────► domain ◄────── data
+             (owns interfaces)
+
+  domain defines:  MonitoringRepository, DeviceDataSource, SessionDataSource
+  data implements: MonitoringRepositoryImpl, SocketDeviceDataSource, SqliteSessionDataSource
+  ui depends on:   domain interfaces only (never imports data layer)
+  domain imports:  zero I/O — no java.net, no SQLite, no coroutine dispatchers
+```
+
+### Concurrency model
+
+```
+                        ┌─────────────────┐
+   TCP socket ────────► │  Actor (DEV-01) │──── owns its DeviceMonitor instance
+                        │  Channel<Msg>   │──── Event │ Tick │ Commit │ Stop
+                        └────────┬────────┘
+                                 │ EventRecord
+                                 ▼
+                        ┌─────────────────┐
+   TCP socket ────────► │  Actor (DEV-02) │     Bounded Channel
+                        └────────┬────────┘     (2000 records)
+                                 │                    │
+                                 ▼                    ▼
+                        ┌─────────────────────────────────┐
+                        │  Flush loop (250ms)              │
+                        │  drain ──► insertEvents ──► ACK  │
+                        └─────────────────────────────────┘
+```
+
+- **One coroutine per device** owns its `DeviceMonitor` instance (actor model)
+- **No shared mutable state** on the hot path — no locks, no `synchronized`
+- **Bounded channel** (2000 records) between actors and the flush loop provides backpressure
+- State published via `MutableStateFlow<Map<DeviceId, DeviceSnapshot>>` — atomic, lock-free
+
+### Package layout
+
+```
+desktopApp/            main(), Window, AppConfig, DI wiring
 shared/
-  domain/            Pure Kotlin. No I/O, no framework imports.
-    model/           Value types: DeviceId, DeviceSnapshot, EventRecord, MonitorState, ParsedLine
-    protocol/        LineParser, DiscoveryParser (never throw)
-    DeviceMonitor    Pure state machine: gap detection, dedup, ACK watermark, silence, restart
-    MonitoringRepository  Interface consumed by the ViewModel
-    EventLog         Wire-logging interface (single method + NOOP companion)
-  data/              I/O implementations behind domain interfaces
-    device/          SocketDeviceDataSource: TCP connect, reconnect backoff, framing
-    store/           SessionStore (SQLDelight), SqliteSessionDataSource
-    MonitoringRepositoryImpl  Orchestrates device + store, save-before-ACK, 250ms flush
-  ui/                Compose Desktop screens
-    common/          DisplayMapper (pure function), shared Components
-    AppViewModel     MVVM: maps MonitorState to AppUiState, dispatches AppAction
-    OverviewScreen   Tile grid, discovery view, session summary
-    DetailScreen     Current value, 30s stats, counters
-  diagnostics/       ConsoleEventLog (ANSI color, device filter, TTY detection)
+  domain/              Pure Kotlin — models, DeviceMonitor, interfaces, parsers
+  data/                MonitoringRepositoryImpl, DeviceDataSource, SessionDataSource
+    device/            SocketDeviceDataSource (TCP, reconnect backoff)
+    store/             SessionStore (SQLDelight), SqliteSessionDataSource
+  ui/                  AppViewModel, AppUiState, AppAction, DisplayMapper, Compose screens
+  diagnostics/         ConsoleEventLog (ANSI color, device filter)
 ```
 
 ### Key design decisions
