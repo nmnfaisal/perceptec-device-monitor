@@ -45,7 +45,19 @@ Writes are batched: events accumulate in memory and commit in one transaction pe
 - Robust parsing. The parser cannot throw; malformed input is Broken and counted. A data value must match `-?\d+\.\d` (one decimal); line length is capped; in a status line the message is the remainder after the fifth `;`, so an embedded `;` is kept; ranges in BUFFER_OVERFLOW and RESEND_UNAVAILABLE are parsed defensively, and an unreadable range invents no missing rows.
 - Storage failure. If the database cannot be opened or a write fails, stop ACKing (nothing is durably saved, so nothing may be confirmed) and show a critical error; the device buffer then fills and surfaces overflow rather than losing data silently.
 
-## 7. Decision records
+## 7. Risk register
+
+Hazards treated as design drivers (ISO 14971 mindset, not a compliance artifact);
+each has a control and a test that proves it.
+
+| Hazard | Control | Evidence |
+|---|---|---|
+| A wrong value trusted as current | Out-of-range flagged; value bound to DeviceId and cleared on disconnect; stale values dimmed with age | boundary and DisplayMapper staleness tests |
+| A reading lost silently | Save-before-ACK; never ACK past a gap; lost and missing counted and recorded | DeviceMonitor gap/ACK tests; repository save-before-ACK test |
+| Data loss on crash or power cut | WAL with synchronous=FULL; uncommitted batch never ACKed; session marked incomplete | store round-trip and incomplete-marking tests |
+| One bad device stalls the rest | Per-device coroutine; bounded channel with back-pressure | 20-device run; back-pressure channel |
+
+## 8. Decision records
 
 DR-1: One code module (`shared`) with package boundaries, plus the template's thin `desktopApp` launcher, not a feature-module split. Context: a 6-hour task where reviewers want reasoning, not ceremony. Consequence: fast iteration, boundaries guarded by review, and a later module split is mechanical because `domain` is I/O-free.
 
@@ -53,4 +65,4 @@ DR-2: Pure protocol core behind `DeviceGateway`. The hard logic (gap, ACK, dedup
 
 DR-3: MVVM with one immutable `StateFlow` and a small `Action` type, not full MVI. Conflation handles 20 high-rate streams cleanly; the replayable history MVI would add is already provided by the event store.
 
-DR-4: Architecture correction (Phase 6.5). Context: after Phase 6 the gateway owned monitors (domain logic in the socket layer), `SessionController` sat in `domain` despite doing I/O orchestration, there was no ViewModel, disconnect/reconnect events were never recorded, and the record channel was unbounded. The code worked but violated the boundary rules in the design. Decision: insert Phase 6.5 before hardening to fix data-integrity bugs first (disconnects, reconnects, summary timing, missing timestamps), then restructure: extract `DeviceDataSource` and `SessionDataSource` from the monolithic gateway and store; create `MonitoringRepositoryImpl` as the single source of truth (owns monitors, connects data sources, enforces save-before-ACK with coroutine-per-device confinement instead of locks, bounded ~2000 event queue); add `AppViewModel` to own all screen state. Consequence: the domain package becomes genuinely I/O-free, boundary violations are structural rather than depending on review, and the code matches the design document. No new modules, no DI framework, no use-case classes.
+DR-4: Architecture correction (Phase 6.5). After Phase 6 the gateway owned the monitors (domain logic in the socket layer), SessionController did I/O orchestration from domain, there was no ViewModel, disconnect and reconnect events were unrecorded, and the record channel was unbounded. The code worked but broke the design's boundary rules. Fix: correct the data-integrity bugs first, then extract DeviceDataSource and SessionDataSource, make MonitoringRepositoryImpl the single source of truth (owns the monitors, enforces save-before-ACK, coroutine-per-device instead of locks, bounded ~2000 queue), and add AppViewModel. Consequence: domain is genuinely I/O-free and the code matches the design. No new modules, no DI framework.
